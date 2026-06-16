@@ -1,0 +1,10 @@
+title       = "euler"
+baseURL     = "https://projecteuler-cli.tamnd.com/"
+description = "Browse Project Euler problems from the terminal."
+contentDir  = "content"
+outputDir   = "public"
+theme       = "tago-doks"
+syntaxHighlight = "true"
+
+[params]
+github = "https://github.com/tamnd/projecteuler-cli"
