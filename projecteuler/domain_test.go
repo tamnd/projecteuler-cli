@@ -2,13 +2,11 @@ package projecteuler
 
 import (
 	"testing"
-
-	"github.com/tamnd/any-cli/kit"
 )
 
-// These tests are offline: they exercise the URI driver's pure string functions
-// and the host wiring (mint, body, resolve), which need no network. The client's
-// HTTP behaviour is covered in projecteuler_test.go.
+// domain_test.go tests the pure, network-free parts of the domain: Info fields
+// and helper functions. The HTTP behaviour is covered in projecteuler_test.go
+// (external test package, uses httptest).
 
 func TestDomainInfo(t *testing.T) {
 	info := Domain{}.Info()
@@ -23,54 +21,104 @@ func TestDomainInfo(t *testing.T) {
 	}
 }
 
-func TestClassify(t *testing.T) {
-	cases := []struct{ in, typ, id string }{
-		{"wiki/Go", "page", "wiki/Go"},
-		{"/about/", "page", "about"},
-		{"https://" + Host + "/team/contact", "page", "team/contact"},
+func TestParseID_valid(t *testing.T) {
+	cases := []struct {
+		in   string
+		want int
+	}{
+		{"1", 1},
+		{"42", 42},
+		{"900", 900},
+		{"  10  ", 10},
 	}
 	for _, tc := range cases {
-		typ, id, err := Domain{}.Classify(tc.in)
-		if err != nil || typ != tc.typ || id != tc.id {
-			t.Errorf("Classify(%q) = (%q, %q, %v), want (%q, %q, nil)",
-				tc.in, typ, id, err, tc.typ, tc.id)
+		got, err := parseID(tc.in)
+		if err != nil || got != tc.want {
+			t.Errorf("parseID(%q) = (%d, %v), want (%d, nil)", tc.in, got, err, tc.want)
 		}
 	}
 }
 
-func TestLocate(t *testing.T) {
-	got, err := Domain{}.Locate("page", "wiki/Go")
-	want := "https://" + Host + "/wiki/Go"
-	if err != nil || got != want {
-		t.Errorf("Locate = (%q, %v), want (%q, nil)", got, err, want)
+func TestParseID_invalid(t *testing.T) {
+	invalid := []string{"abc", "-1", "0", ""}
+	for _, s := range invalid {
+		_, err := parseID(s)
+		if err == nil {
+			t.Errorf("parseID(%q) should return an error", s)
+		}
 	}
 }
 
-// TestHostWiring mounts the driver in a kit Host (the runtime ant drives) and
-// checks the round trip: a record mints to its URI, its body is readable, and a
-// bare id resolves back to the same URI. The init in domain.go registers the
-// domain, so kit.Open finds it.
-func TestHostWiring(t *testing.T) {
-	h, err := kit.Open()
-	if err != nil {
-		t.Fatal(err)
+func TestMatchAll(t *testing.T) {
+	cases := []struct {
+		title string
+		words []string
+		want  bool
+	}{
+		{"Largest Prime Factor", []string{"prime"}, true},
+		{"Largest Prime Factor", []string{"prime", "factor"}, true},
+		{"Largest Prime Factor", []string{"prime", "palindrome"}, false},
+		{"Even Fibonacci Numbers", []string{"fibonacci"}, true},
+		{"Even Fibonacci Numbers", []string{"fibonacci"}, true}, // case-insensitive title match
+		{"", []string{"prime"}, false},
 	}
+	for _, tc := range cases {
+		got := matchAll(tc.title, tc.words)
+		if got != tc.want {
+			t.Errorf("matchAll(%q, %v) = %v, want %v", tc.title, tc.words, got, tc.want)
+		}
+	}
+}
 
-	p := &Page{ID: "wiki/Go", URL: "https://" + Host + "/wiki/Go", Title: "Go", Body: "Go is a language."}
-	u, err := h.Mint(p)
-	if err != nil {
-		t.Fatalf("Mint: %v", err)
+func TestStripHTML(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"<p>Hello</p>", "Hello"},
+		{"&amp; &lt;b&gt;", "& <b>"},
+		{"  multiple   spaces  ", "multiple spaces"},
 	}
-	if want := "projecteuler://page/wiki/Go"; u.String() != want {
-		t.Errorf("Mint = %q, want %q", u.String(), want)
+	for _, tc := range cases {
+		got := stripHTML(tc.in)
+		if got != tc.want {
+			t.Errorf("stripHTML(%q) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
+}
 
-	if body, ok := h.Body(p); !ok || body == "" {
-		t.Errorf("Body = (%q, %v), want non-empty", body, ok)
+func TestParseSolvedCount(t *testing.T) {
+	cases := []struct {
+		in   string
+		want int
+	}{
+		{"1,544,567", 1544567},
+		{"12,345 people have solved", 12345},
+		{"100", 100},
+		{"", 0},
+		{"no numbers here", 0},
 	}
+	for _, tc := range cases {
+		got := parseSolvedCount(tc.in)
+		if got != tc.want {
+			t.Errorf("parseSolvedCount(%q) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+}
 
-	got, err := h.ResolveOn("projecteuler", "about")
-	if err != nil || got.String() != "projecteuler://page/about" {
-		t.Errorf("ResolveOn = (%q, %v), want projecteuler://page/about", got.String(), err)
+func TestIsBlocked(t *testing.T) {
+	blocked := [][]byte{
+		[]byte("<title>Security Verification</title>"),
+		[]byte("grecaptcha.execute('xxx')"),
+		[]byte("stackprotect"),
+	}
+	for _, b := range blocked {
+		if !isBlocked(b) {
+			t.Errorf("isBlocked(%q) should be true", string(b))
+		}
+	}
+	normal := []byte("<html><body><h2>Problem 1</h2></body></html>")
+	if isBlocked(normal) {
+		t.Error("isBlocked(normal page) should be false")
 	}
 }
